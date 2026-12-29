@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MafiChees</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      margin: 20px;
+      background: #f5f1e8;
+      color: #222;
+    }
+
+    #tabuleiro {
+      display: grid;
+      grid-template-columns: repeat(8, min(11vw, 64px));
+      grid-template-rows: repeat(8, min(11vw, 64px));
+      width: fit-content;
+      margin: 18px auto;
+      border: 4px solid #493522;
+    }
+
+    .casa {
+      display: grid;
+      place-items: center;
+      font-size: min(9vw, 46px);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .clara { background: #f0d9b5; }
+    .escura { background: #b58863; }
+    .selecionada { background: #f7ec59 !important; }
+    .destino { background: #9bcb78 !important; }
+
+    button {
+      padding: 10px 14px;
+      margin: 4px;
+      border: 0;
+      border-radius: 8px;
+      background: #493522;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    #status { font-weight: bold; }
+  </style>
+</head>
+
+<body>
+  <h1>♟ MafiChees</h1>
+  <p id="status">Você joga de brancas. Toque numa peça e depois na casa de destino.</p>
+  <div id="tabuleiro"></div>
+  <button id="nova">Nova partida</button>
+  <p id="memoria"></p>
+
+  <script type="module">
+    import { Chess } from
+      "https://cdn.jsdelivr.net/npm/chess.js@1.0.0/+esm";
+
+    const jogo = new Chess();
+    const grade = document.querySelector("#tabuleiro");
+    const status = document.querySelector("#status");
+    const memoriaTexto = document.querySelector("#memoria");
+
+    const simbolos = {
+      wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+      bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟"
+    };
+
+    let selecionada = null;
+    let lancesDaMafi = [];
+
+    function lerMemoria() {
+      try {
+        return JSON.parse(localStorage.getItem("maficheesMemoria")) ||
+          { partidas: 0, lances: {} };
+      } catch {
+        return { partidas: 0, lances: {} };
+      }
+    }
+
+    let memoria = lerMemoria();
+
+    function salvarMemoria() {
+      localStorage.setItem("maficheesMemoria", JSON.stringify(memoria));
+      memoriaTexto.textContent = `Partidas registradas: ${memoria.partidas}`;
+    }
+
+    function desenhar() {
+      grade.innerHTML = "";
+
+      for (let linha = 0; linha < 8; linha++) {
+        for (let coluna = 0; coluna < 8; coluna++) {
+          const casa = "abcdefgh"[coluna] + (8 - linha);
+          const quadrado = document.createElement("div");
+          quadrado.className = "casa " +
+            ((linha + coluna) % 2 === 0 ? "clara" : "escura");
+
+          if (casa === selecionada) quadrado.classList.add("selecionada");
+
+          if (selecionada) {
+            const opcoes = jogo.moves({ square: selecionada, verbose: true });
+            if (opcoes.some(lance => lance.to === casa)) {
+              quadrado.classList.add("destino");
+            }
+          }
+
+          const peca = jogo.get(casa);
+          if (peca) quadrado.textContent = simbolos[peca.color + peca.type];
+
+          quadrado.addEventListener("click", () => clicarCasa(casa));
+          grade.appendChild(quadrado);
+        }
+      }
+
+      if (jogo.isGameOver()) terminarPartida();
+      else if (jogo.turn() === "w") status.textContent = "Sua vez!";
+    }
+
+    function clicarCasa(casa) {
+      if (jogo.isGameOver() || jogo.turn() !== "w") return;
+
+      const peca = jogo.get(casa);
+
+      if (!selecionada) {
+        if (peca && peca.color === "w") {
+          selecionada = casa;
+          desenhar();
+        }
+        return;
+      }
+
+      try {
+        const lance = jogo.move({
+          from: selecionada,
+          to: casa,
+          promotion: "q"
+        });
+
+        selecionada = null;
+
+        if (lance) {
+          desenhar();
+          if (!jogo.isGameOver()) {
+            status.textContent = "MafiChees está pensando...";
+            setTimeout(lanceDaMafi, 350);
+          }
+          return;
+        }
+      } catch {}
+
+      selecionada = peca && peca.color === "w" ? casa : null;
+      desenhar();
+    }
+
+    function escolherLance() {
+      const opcoes = jogo.moves({ verbose: true });
+      let melhorNota = -Infinity;
+      let melhores = [];
+
+      for (const lance of opcoes) {
+        const chave = jogo.fen() + "|" + lance.from + lance.to + (lance.promotion || "");
+        let nota = Math.random() * 0.6;
+        nota += memoria.lances[chave] || 0;
+
+        if (lance.captured) {
+          const valor = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+          nota += (valor[lance.captured] || 0) * 1.4;
+        }
+
+        if (lance.san.includes("+") || lance.san.includes("#")) nota += 1;
+
+        if (nota > melhorNota) {
+          melhorNota = nota;
+          melhores = [lance];
+        } else if (nota === melhorNota) {
+          melhores.push(lance);
+        }
+      }
+
+      return melhores[Math.floor(Math.random() * melhores.length)];
+    }
+
+    function lanceDaMafi() {
+      if (jogo.isGameOver()) return;
+
+      const antes = jogo.fen();
+      const lance = escolherLance();
+      const chave = antes + "|" + lance.from + lance.to + (lance.promotion || "");
+      lancesDaMafi.push(chave);
+
+      jogo.move({
+        from: lance.from,
+        to: lance.to,
+        promotion: lance.promotion || "q"
+      });
+
+      desenhar();
+    }
+
+    function terminarPartida() {
+      if (jogo.isCheckmate()) {
+        const mafiVenceu = jogo.turn() === "w";
+        const reforco = mafiVenceu ? 0.2 : -0.1;
+
+        for (const chave of lancesDaMafi) {
+          memoria.lances[chave] = (memoria.lances[chave] || 0) + reforco;
+        }
+
+        status.textContent = mafiVenceu
+          ? "Xeque-mate! MafiChees venceu."
+          : "Xeque-mate! Você venceu.";
+      } else {
+        for (const chave of lancesDaMafi) {
+          memoria.lances[chave] = (memoria.lances[chave] || 0) + 0.05;
+        }
+        status.textContent = "Empate!";
+      }
+
+      memoria.partidas++;
+      salvarMemoria();
+    }
+
+    document.querySelector("#nova").addEventListener("click", () => {
+      jogo.reset();
+      selecionada = null;
+      lancesDaMafi = [];
+      status.textContent = "Você joga de brancas. Toque numa peça e depois na casa de destino.";
+      desenhar();
+    });
+
+    salvarMemoria();
+    desenhar();
+  </script>
+</body>
+</html>
