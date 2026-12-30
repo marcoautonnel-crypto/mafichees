@@ -20,7 +20,7 @@
   let aoReceberLance = null;
 
   // O arquivo .js e o .wasm correspondentes ficam junto do index.html.
-  const motor = new Worker("./stockfish-19-lite-single.js");
+  const motor = new Worker("./stockfish-19-lite.js");
 
   motor.onmessage = (evento) => {
     const mensagem = String(evento.data);
